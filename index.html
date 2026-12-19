@@ -57,7 +57,7 @@ button:focus-visible,.btn:focus-within,input:focus-visible+span{outline:3px soli
 </style>
 <header id="top">
  <div class="wrap">
-  <h1>Dart form analyzer <small style="font-size:16px;opacity:.6">v4</small></h1>
+  <h1>Dart form analyzer <small style="font-size:16px;opacity:.6">v5</small></h1>
   <p>Film your throw side-on. The page tracks your shoulder, elbow and wrist, finds every throw, and tells you what to fix first.</p>
   <div class="row">
    <div class="seg" role="radiogroup" aria-label="Throwing hand">
@@ -81,6 +81,13 @@ button:focus-visible,.btn:focus-within,input:focus-visible+span{outline:3px soli
      </div></div>
     </div>
     <div id="bar"><i></i></div>
+    <div class="row" id="sessBtns" hidden style="margin-top:12px">
+     <button id="reset">Reset session</button>
+     <button id="copyRep">Copy report</button>
+     <button id="dlData">Save data file</button>
+    </div>
+    <p id="sessMsg" class="note" hidden></p>
+    <textarea id="repBox" hidden readonly aria-label="Session report" style="width:100%;height:160px;margin-top:8px;font:13px/1.4 monospace;background:#1d1d1d;color:#ece2c8;border:1px solid #444;border-radius:8px;padding:8px"></textarea>
     <details id="dbg" hidden><summary>What the coach saw (for tuning)</summary><ul id="dbgList"></ul></details>
     <div id="status">Model loads when you pick a clip (about 15 MB the first time).</div>
    </div>
@@ -170,7 +177,7 @@ const CUES={
  hold:['Hold your follow-through','Leave the hand pointing at the target for a beat before dropping it.']
 };
 const SIDES={R:[12,14,16,24],L:[11,13,15,23]};
-const VERSION='v4';
+const VERSION='v5';
 const BONES={R:{ua:[],fa:[]},L:{ua:[],fa:[]}};
 let pose=null,ready=null,frames=[],curT=0,throwsFound=[],mode='file',run=0,clipLen=0,slowF=1,lastUrl=null;
 
@@ -502,7 +509,50 @@ const coach={hist:[],streak:0,
   return msg;
  }};
 
-let liveOn=false,facing='environment',lock=null,liveT0=0;
+let liveOn=false,facing='environment',lock=null,liveT0=0,resetReq=false;
+/* session record: every event plus the tracked arm around each throw or near miss, so it can be shared and tuned */
+let sess=null,uiLog=[];
+const stamp=d=>{const z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`};
+const newSess=()=>({version:VERSION,started:stamp(new Date()),hand:hand(),device:navigator.userAgent,events:[],clips:[],frameCount:0});
+function logEvent(text,data){
+ const t=+curT.toFixed(2);
+ sess?.events.push({t,text,...data});
+ uiLog.unshift(`${t.toFixed(1)}s: ${text}`);uiLog.length=Math.min(uiLog.length,12);
+ $('dbgList').innerHTML=uiLog.map(x=>`<li>${esc(x)}</li>`).join('');
+}
+function clip(kind,tA,tB){
+ if(!sess||sess.clips.length>=400)return;
+ const side=hand(),P=p=>[Math.round(p.x),Math.round(p.y)];
+ sess.clips.push({kind,t:+tA.toFixed(2),frames:frames.filter(f=>f.t>=tA-1.2&&f.t<=tB+.6).map(f=>{const a=f[side];return a&&a.sh?[+f.t.toFixed(3),a.ok?1:0,...P(a.sh),...P(a.el),...P(a.wr),Math.round(a.a||0)]:[+f.t.toFixed(3),0]})});
+}
+function report(){
+ if(!sess)return'No session yet.';
+ const ev=sess.events,th=ev.filter(e=>e.kind==='throw'),rj=ev.filter(e=>e.kind==='reject');
+ const dur=curT,fps=dur>0?(sess.frameCount/dur).toFixed(1):'?';
+ const lines=[`Dart coach ${sess.version} · ${sess.started} · ${sess.hand==='R'?'right':'left'}-handed`,
+  `${dur.toFixed(0)}s · ${fps} fps average · ${th.length} throws counted · ${rj.length} movements not counted`,''];
+ for(const e of ev)lines.push(`${e.t.toFixed(1)}s ${e.text}`+(e.checks?' | '+e.checks.map(c=>`${c.k} ${c.val} ${c.grade}`).join(', '):''));
+ return lines.join('\n');
+}
+function resetSession(){
+ coach.reset();throwsFound=[];uiLog=[];$('dbgList').innerHTML='';sess=newSess();
+ for(const k in BONES)BONES[k]={ua:[],fa:[]};
+ $('res').style.display=$('throws').style.display='none';$('repBox').hidden=true;$('sessMsg').hidden=true;
+ if(liveOn){resetReq=true;speak('New session. Throw when ready.')}
+}
+$('reset').addEventListener('click',resetSession);
+$('copyRep').addEventListener('click',async()=>{
+ const txt=report(),box=$('repBox');
+ try{await navigator.clipboard.writeText(txt);$('sessMsg').textContent='Report copied. Paste it into the chat with Claude.';$('sessMsg').hidden=false;box.hidden=true}
+ catch(_){box.value=txt;box.hidden=false;box.focus();box.select();$('sessMsg').textContent='Copy the text below and paste it into the chat with Claude.';$('sessMsg').hidden=false}
+});
+$('dlData').addEventListener('click',()=>{
+ if(!sess)return;
+ const blob=new Blob([JSON.stringify({...sess,duration:+curT.toFixed(1),report:report()})],{type:'application/json'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`dart-session-${sess.started.replace(/[: ]/g,'-')}.json`;
+ document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+ $('sessMsg').textContent='Data file saved to your downloads. Attach it in the chat with Claude to tune the coach.';$('sessMsg').hidden=false;
+});
 const canLive=window.top===window&&!!navigator.mediaDevices?.getUserMedia;
 $('live').hidden=!canLive;$('flip').hidden=true;$('liveNote').hidden=canLive;
 async function startCam(){
@@ -524,7 +574,7 @@ function stopLive(save=true){
  try{lock?.release()}catch(_){}lock=null;
  if(save&&coach.hist.length)saveSession(coach.hist,topCue(coach.hist),sd(coach.hist.map(t=>t.relH))*100);
  speak('');$('hud').hidden=true;ctx.clearRect(0,0,ov.width,ov.height);
- status(coach.hist.length?`Session saved: ${coach.hist.length} throws.`:'Live coach stopped.');
+ status(coach.hist.length?`Session saved: ${coach.hist.length} throws. Copy the report or save the data file below.`:'Live coach stopped.');
 }
 $('flip').addEventListener('click',async()=>{const was=facing;facing=facing==='environment'?'user':'environment';try{await startCam()}catch(_){facing=was;status('Could not switch cameras.')}});
 $('live').addEventListener('click',async()=>{
@@ -541,20 +591,22 @@ $('live').addEventListener('click',async()=>{
   frames=[];throwsFound=[];coach.reset();slowF=1;for(const k in BONES)BONES[k]={ua:[],fa:[]};
   $('res').style.display=$('throws').style.display='none';
   speak('Ready. Start throwing.');status('Live: throw when ready.');
-  liveT0=performance.now();let lastRel=-1,lastCheck=0,lastHud=0,seenAt=-1,armState='unknown',lastRej=-1;
-  const log=[];$('dbg').hidden=false;$('dbgList').innerHTML='';$('hud').hidden=false;
-  const addLog=t=>{log.unshift(t);log.length=Math.min(log.length,12);$('dbgList').innerHTML=log.map(x=>`<li>${esc(x)}</li>`).join('')};
+  liveT0=performance.now();curT=0;let lastRel=-1,lastCheck=0,lastHud=0,seenAt=-1,armState='unknown',lastRej=-1;
+  sess=newSess();uiLog=[];$('dbg').hidden=false;$('dbgList').innerHTML='';$('hud').hidden=false;$('sessBtns').hidden=false;$('repBox').hidden=true;$('sessMsg').hidden=true;
+  const addLog=t=>logEvent(t,{kind:'info'});
   const loop=async()=>{
    if(!liveOn||me!==run)return;
+   if(resetReq){resetReq=false;liveT0=performance.now();curT=0;frames=[];lastRel=-1;lastCheck=0;lastRej=-1;seenAt=-1;armState='unknown'}
    if(vid.readyState>=2){
     curT=(performance.now()-liveT0)/1000;
     try{await pose.send({image:vid})}catch(_){}
+    sess.frameCount++;
     frames=frames.filter(f=>f.t>curT-6);
     const lf=frames[frames.length-1],arm=lf&&lf[hand()];
     if(arm&&arm.ok)seenAt=curT;
     /* tell the player whether the arm is in view, so silence never means "not looking" */
-    if(seenAt>=0&&curT-seenAt<.5&&armState!=='seen'){armState='seen';speak('I can see your arm. Throw when ready.');addLog(`${curT.toFixed(1)}s: arm in view`)}
-    else if(curT-Math.max(seenAt,0)>3&&armState!=='lost'){armState='lost';speak(seenAt<0?'I can’t see your throwing arm yet. Get your shoulder, elbow and hand in the picture.':'Lost your arm. Step back into the picture.');addLog(`${curT.toFixed(1)}s: arm not visible`)}
+    if(seenAt>=0&&curT-seenAt<.5&&armState!=='seen'){armState='seen';speak('I can see your arm. Throw when ready.');addLog('arm in view')}
+    else if(curT-Math.max(seenAt,0)>3&&armState!=='lost'){armState='lost';speak(seenAt<0?'I can’t see your throwing arm yet. Get your shoulder, elbow and hand in the picture.':'Lost your arm. Step back into the picture.');addLog('arm not visible')}
     if(curT-lastHud>.4){
      lastHud=curT;
      const recent=frames.filter(f=>f.t>curT-1).length;
@@ -564,10 +616,10 @@ $('live').addEventListener('click',async()=>{
      lastCheck=curT;
      const rej=[];
      const res=detect(frames,hand(),1,rej);
-     for(const x of rej)if(x.t>lastRej+.5&&x.t+.5<curT){lastRej=x.t;addLog(`${x.t.toFixed(1)}s: movement ${x.from}°→${x.to}°, ${x.speed}°/s, not counted: ${x.why}`)}
+     for(const x of rej)if(x.t>lastRej+.5&&x.t+.5<curT){lastRej=x.t;logEvent(`movement ${x.from}°→${x.to}°, ${x.speed}°/s, not counted: ${x.why}`,{kind:'reject',at:+x.t.toFixed(2),from:x.from,to:x.to,speed:x.speed,why:x.why});clip('reject',x.t,x.t)}
      for(const t of res.throws)if(t.tRel>lastRel+1.2&&t.tPeak+.45<curT){
       lastRel=t.tRel;throwsFound.push(t);
-      const said=coach.next(t);speak(said);addLog(`${t.tRel.toFixed(1)}s: throw ${throwsFound.length} → “${said}”`);
+      const said=coach.next(t);speak(said);logEvent(`throw ${throwsFound.length} → “${said}”`,{kind:'throw',at:+t.tRel.toFixed(2),tempo:t.tempo,ext:t.checks.find(c=>c.k==='ext').val,checks:t.checks.map(({k,val,grade})=>({k,val,grade}))});clip('throw',t.tCock,t.tPeak);
       showResults({S:res.S,A:res.A,throws:throwsFound.slice()},curT,false,Math.max(0,curT-6));
      }
     }
