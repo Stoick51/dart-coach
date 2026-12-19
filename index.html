@@ -277,12 +277,12 @@ function detect(all,side,slow=1,rej=null){
    const rise=A[best]-A[i];
    let r=i+1,vmax=0;
    for(let k=i+1;k<=best;k++){const dt=S[k].t-S[k-1].t||STEP,v=(A[k]-A[k-1])/dt;if(v>vmax){vmax=v;r=k}}
-   const why=rise<35?'arm barely opened':A[best]<120?'arm never straightened':vmax*slow<200?'too slow for a throw':null;
+   const why=A[i]>115?'arm wasn’t cocked back':rise<45?'arm barely opened':A[best]<140?'arm never straightened':vmax*slow<350?'too slow for a throw':null;
    if(!why){
     out.push(measure(S,A,i,r,best,slow));
-    const tEnd=S[best].t+.4*slow;while(i<S.length&&S[i].t<tEnd)i++;continue;
+    const tEnd=S[best].t+1.2*slow;/* no two darts within 1.2 s */while(i<S.length&&S[i].t<tEnd)i++;continue;
    }
-   if(rej&&rise>=20)rej.push({t:S[best].t,from:Math.round(A[i]),to:Math.round(A[best]),speed:Math.round(vmax*slow),why});
+   if(rej&&rise>=25)rej.push({t:S[best].t,from:Math.round(A[i]),to:Math.round(A[best]),speed:Math.round(vmax*slow),why});
   }
   i++;
  }
@@ -295,7 +295,9 @@ function detectClip(){
 }
 function otherArmHasThrows(){const o=hand()==='R'?'L':'R';return[1,4,8].some(sl=>detect(frames,o,sl).throws.length)}
 
-function measure(S,A,c,r,p,slow){
+function measure(S0,A,c,r,p,slow){
+ const med=(k,j,ax)=>{const v=[];for(let q=Math.max(0,k-2);q<=Math.min(S0.length-1,k+2);q++)v.push(S0[q][j][ax]);return median(v)};
+ const S=S0.map((f,k)=>Math.abs(k-c)>60&&Math.abs(k-p)>60?f:{t:f.t,a:f.a,sh:{x:med(k,'sh','x'),y:med(k,'sh','y')},el:{x:med(k,'el','x'),y:med(k,'el','y')},wr:{x:med(k,'wr','x'),y:med(k,'wr','y')}});
  const C=S[c],R=S[r],Pk=S[p];
  const UA=median(S.slice(c,p+1).map(f=>dist(f.sh,f.el)))||1;
  const upto=(from,t)=>{let k=from;while(k+1<S.length&&S[k+1].t<=t)k++;return k};
@@ -308,11 +310,11 @@ function measure(S,A,c,r,p,slow){
  const drop=(R.el.y-C.el.y)/UA,lift=(C.el.y-minEl)/UA;
  const g=(v,a,b)=>v<=a?'good':v<=b?'watch':'fix';
  const checks=[
-  {k:'arm',label:'Upper arm still',val:armMove.toFixed(0)+'° moved',grade:g(armMove,6,12)},
-  {k:'shoulder',label:'Shoulder steady',val:Math.round(shShift*100)+'% shift',grade:g(shShift,.08,.15)},
-  {k:'elbow',label:'Elbow level to release',val:drop>0?Math.round(drop*100)+'% dip':'no dip',grade:g(Math.max(0,drop),.06,.12)},
-  {k:'ext',label:'Full extension',val:Math.round(ext)+'°',grade:ext>=155?'good':ext>=140?'watch':'fix'},
-  {k:'hold',label:'Follow-through held',val:hold<=.2?'held':Math.round(hold*100)+'% drop',grade:g(hold,.2,.35)}
+  {k:'arm',label:'Upper arm still',val:armMove.toFixed(0)+'° moved',grade:g(armMove,8,16)},
+  {k:'shoulder',label:'Shoulder steady',val:Math.round(shShift*100)+'% shift',grade:g(shShift,.12,.22)},
+  {k:'elbow',label:'Elbow level to release',val:drop>0?Math.round(drop*100)+'% dip':'no dip',grade:g(Math.max(0,drop),.08,.16)},
+  {k:'ext',label:'Full extension',val:Math.round(ext)+'°',grade:ext>=150?'good':ext>=135?'watch':'fix'},
+  {k:'hold',label:'Follow-through held',val:hold<=.25?'held':Math.round(hold*100)+'% drop',grade:g(hold,.25,.4)}
  ];
  return {tCock:C.t,tRel:R.t,tPeak:Pk.t,tempo:Math.round((R.t-C.t)/slow*1000),relAng:A[r],relH:(C.sh.y-R.wr.y)/UA,lift,checks};
 }
@@ -469,24 +471,23 @@ function speak(t){
 }
 const coach={hist:[],streak:0,
  reset(){this.hist=[];this.streak=0},
- focus(){const sc={};for(const t of this.hist.slice(-6))for(const c of t.checks)sc[c.k]=(sc[c.k]||0)+(c.grade==='fix'?2:c.grade==='watch'?1:0);const b=Object.entries(sc).sort((x,y)=>y[1]-x[1])[0];return b&&b[1]>=2?b[0]:null},
+ focus(){const sc={};for(const t of this.hist.slice(-6))for(const c of t.checks)if(c.grade==='fix')sc[c.k]=(sc[c.k]||0)+1;const b=Object.entries(sc).sort((x,y)=>y[1]-x[1])[0];return b&&b[1]>=2?b[0]:null},
  next(t){
   const prev=this.hist[this.hist.length-1];this.hist.push(t);
   const G=k=>t.checks.find(c=>c.k===k).grade,P=k=>prev?prev.checks.find(c=>c.k===k).grade:'good';
-  const clean=t.checks.every(c=>c.grade==='good');
+  const fixes=t.checks.filter(c=>c.grade==='fix').map(c=>c.k);
+  const clean=!fixes.length; /* 'watch' is small enough to stay quiet about */
   this.streak=clean?this.streak+1:0;
   const n=this.hist.length,f=this.focus();
-  /* areas that were a problem last throw and are fine now, focus area first */
-  const improved=t.checks.filter(c=>c.grade==='good'&&P(c.k)!=='good').map(c=>c.k).sort((a,b)=>(b===f)-(a===f));
   let msg;
-  if(clean)msg=this.streak>=3?`${this.streak} clean in a row. Keep that rhythm.`:improved.length?pick(SAY[improved[0]].good):pick(PRAISE);
-  else{
-   const fixes=t.checks.filter(c=>c.grade==='fix').map(c=>c.k),watch=t.checks.filter(c=>c.grade==='watch').map(c=>c.k);
-   const k=(f&&G(f)!=='good')?f:(fixes[0]||watch[0]);
-   const again=P(k)!=='good',L=SAY[k].fix;
-   msg=(improved.length?SAY[improved[0]].good[0]+' ':'')+(again&&L.length>1?L[1+Math.floor(Math.random()*(L.length-1))]:L[0]);
+  if(clean){
+   const improved=t.checks.filter(c=>c.grade!=='fix'&&P(c.k)==='fix').map(c=>c.k).sort((a,b)=>(b===f)-(a===f));
+   msg=this.streak>=3?`${this.streak} good ones in a row. Keep that rhythm.`:improved.length?pick(SAY[improved[0]].good):pick(PRAISE);
+  }else{
+   const k=(f&&G(f)==='fix')?f:fixes[0],L=SAY[k].fix;
+   msg=P(k)==='fix'&&L.length>1?L[1+Math.floor(Math.random()*(L.length-1))]:L[0];
   }
-  if(n%9===0){const last=this.hist.slice(-9),c=last.filter(x=>x.checks.every(y=>y.grade==='good')).length,f2=this.focus();msg+=` That’s nine. ${c} of 9 clean.`+(f2?` Next set, focus on: ${CUES[f2][0].toLowerCase()}.`:' Great set.')}
+  if(n%9===0){const c=this.hist.slice(-9).filter(x=>x.checks.every(y=>y.grade!=='fix')).length,f2=this.focus();msg+=` That’s nine. ${c} of 9 good.`+(f2?` Next set, focus on: ${CUES[f2][0].toLowerCase()}.`:' Great set.')}
   return msg;
  }};
 
@@ -553,7 +554,7 @@ $('live').addEventListener('click',async()=>{
      const rej=[];
      const res=detect(frames,hand(),1,rej);
      for(const x of rej)if(x.t>lastRej+.5&&x.t+.5<curT){lastRej=x.t;addLog(`${x.t.toFixed(1)}s: movement ${x.from}°→${x.to}°, ${x.speed}°/s, not counted: ${x.why}`)}
-     for(const t of res.throws)if(t.tRel>lastRel+.3&&t.tPeak+.45<curT){
+     for(const t of res.throws)if(t.tRel>lastRel+1.2&&t.tPeak+.45<curT){
       lastRel=t.tRel;throwsFound.push(t);
       const said=coach.next(t);speak(said);addLog(`${t.tRel.toFixed(1)}s: throw ${throwsFound.length} → “${said}”`);
       showResults({S:res.S,A:res.A,throws:throwsFound.slice()},curT,false,Math.max(0,curT-6));
