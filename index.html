@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dart form analyzer</title>
+<meta name="claude:search" content="A dart throwing form analyzer. Record or choose a side-on video of your throw and the page tracks your shoulder, elbow and wrist, finds each throw, and grades upper-arm stillness, shoulder movement, elbow position, extension and follow-through. Dark dartboard colours with red and green accents, a replay with a drawn arm skeleton, an elbow-angle chart and a card for every throw. Also called a darts coach, throw tracker or pose analysis tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101010);--ink:light-dark(#151515,#f1ece0);--mute:light-dark(#5c5850,#a9a395);--line:light-dark(#e4ded0,#2a2a2a);--card:light-dark(#f7f3ea,#1a1a1a);--board:#141414;--sisal:#ece2c8;--red:#d8262f;--green:#13894a;--amber:#d9901a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
+h2{font-size:30px;margin-bottom:12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+button,.btn{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:2px solid currentColor;background:none;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button:focus-visible,.btn:focus-within,input:focus-visible+span{outline:3px solid var(--amber);outline-offset:2px}
+.primary{background:var(--red);border-color:var(--red);color:#fff}
+.good{--c:var(--green)}.watch{--c:var(--amber)}.fix{--c:var(--red)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#top{background:var(--board);color:var(--sisal);padding:22px 0 26px}
+#top h1{font-size:clamp(34px,6vw,52px)}
+#top p{margin:6px 0 16px;color:#c9c0a8;max-width:62ch}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.seg{display:inline-flex;border:2px solid #555;border-radius:999px;overflow:hidden}
+.seg label{position:relative}
+.seg input{position:absolute;opacity:0}
+.seg span{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;cursor:pointer;font-weight:600}
+.seg input:checked+span{background:var(--sisal);color:var(--board)}
+#pick{position:relative;overflow:hidden}
+#pick input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:16px}
+#stage{margin-top:18px;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:820px){#stage{grid-template-columns:minmax(0,1fr)}}
+#view{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9}
+#view video,#view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#view canvas{pointer-events:none}
+#say{position:absolute;left:10px;right:10px;bottom:10px;background:rgba(0,0,0,.72);color:#fff;border-left:5px solid var(--red);border-radius:8px;padding:10px 14px;font:600 clamp(17px,3vw,24px)/1.25 Barlow,sans-serif}
+#empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:#c9c0a8}
+#empty{font-size:14px}#empty svg{width:min(120px,28%);height:auto;margin-bottom:4px}
+#bar{height:6px;background:#333;border-radius:3px;margin-top:10px;overflow:hidden;display:none}
+#bar i{display:block;height:100%;width:0;background:var(--red)}
+#status{min-height:24px;margin-top:8px;color:#c9c0a8;font-size:15px}
+#how ol{margin:0;padding-left:22px}
+#how li{margin-bottom:8px}
+#how b{color:#fff}
+.note{font-size:14px;color:#a39b86}
+</style>
+<header id="top">
+ <div class="wrap">
+  <h1>Dart form analyzer</h1>
+  <p>Film your throw side-on. The page tracks your shoulder, elbow and wrist, finds every throw, and tells you what to fix first.</p>
+  <div class="row">
+   <div class="seg" role="radiogroup" aria-label="Throwing hand">
+    <label><input type="radio" name="hand" id="handR" value="R" checked><span>Right-handed</span></label>
+    <label><input type="radio" name="hand" id="handL" value="L"><span>Left-handed</span></label>
+   </div>
+   <label class="btn primary" id="pick">Record or choose a clip<input type="file" id="file" accept="video/*"></label>
+   <button id="live" hidden>Start live coach</button>
+   <button id="flip" hidden>Flip camera</button>
+  </div>
+  <div id="stage">
+   <div>
+    <div id="view">
+     <video id="vid" playsinline muted></video>
+     <canvas id="ov"></canvas>
+     <div id="say" hidden aria-live="polite"></div>
+     <div id="empty"><div>
+      <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96" fill="#1f1f1f" stroke="#444" stroke-width="3"/><circle cx="100" cy="100" r="70" fill="none" stroke="#13894a" stroke-width="10"/><circle cx="100" cy="100" r="44" fill="none" stroke="#d8262f" stroke-width="10"/><circle cx="100" cy="100" r="12" fill="#13894a"/><circle cx="100" cy="100" r="5" fill="#d8262f"/><path d="M150 52 L108 94" stroke="#ece2c8" stroke-width="5" stroke-linecap="round"/><path d="M150 52 l14 -4 l-4 14z" fill="#ece2c8"/></svg>
+      <div>Your clip shows here with your arm traced over it.</div>
+     </div></div>
+    </div>
+    <div id="bar"><i></i></div>
+    <div id="status">Model loads when you pick a clip (about 15 MB the first time).</div>
+   </div>
+   <div id="how">
+    <ol>
+     <li><b>Phone at your side,</b> shoulder height, 6–8 ft away, throwing arm facing the camera.</li>
+     <li><b>Get shoulder, elbow and hand in frame</b> the whole time, plus a bit of room in front.</li>
+     <li><b>Throw 6–9 darts</b> at one target at your normal pace. Slow-mo helps.</li>
+     <li><b>Contrasting top,</b> plain background, good light.</li>
+    </ol>
+    <p class="note" id="liveNote">Live coaching (spoken tips after every dart) needs camera access, which pages inside the Claude app don’t get. Open this page from your own https site to use it.</p>
+    <p class="note">Side-on shows arm and elbow problems. Left/right drift needs a view from behind, which this page doesn't grade.</p>
+   </div>
+  </div>
+ </div>
+</header>
+
+<style>
+#res{padding:30px 0 10px;display:none}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:22px}
+.fig{border-top:3px solid var(--ink);padding-top:8px}
+.fig b{display:block;font:700 40px/1 "Barlow Condensed",sans-serif}
+.fig span{color:var(--mute);font-size:14px}
+#cue{background:var(--red);color:#fff;border-radius:14px;padding:18px 20px;margin-bottom:24px}
+#cue.ok{background:var(--green)}
+#cue small{display:block;opacity:.85;font-size:14px}
+#cue strong{display:block;font:700 28px/1.1 "Barlow Condensed",sans-serif;margin-top:2px}
+#chart{width:100%;height:220px;display:block}
+#chart text{font:13px Barlow,sans-serif;fill:var(--mute)}
+.legend{font-size:14px;color:var(--mute);margin:6px 0 26px}
+</style>
+<section id="res">
+ <div class="wrap">
+  <div id="cue"></div>
+  <div class="sum" id="sum"></div>
+  <h2>Elbow angle through the clip</h2>
+  <svg id="chart" role="img" aria-label="Elbow angle over time with each throw marked"></svg>
+  <p class="legend">The line is your elbow angle. Each red dot is a release; tap one to replay that throw. Peaks near 160–180° mean a full extension.</p>
+ </div>
+</section>
+
+<style>
+#throws{padding:0 0 30px;display:none}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.card{background:var(--card);border-radius:14px;padding:14px 16px}
+.card header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.card h3{margin:0;font:700 24px "Barlow Condensed",sans-serif}
+.card button{min-height:36px;padding:0 12px;font-size:14px}
+.chk{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:15px}
+.chk em{font-style:normal;font-weight:600;color:var(--c)}
+.chk em::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:6px}
+.card p{margin:8px 0 0;font-size:14px;color:var(--mute)}
+</style>
+<section id="throws">
+ <div class="wrap">
+  <h2>Throw by throw</h2>
+  <div id="cards"></div>
+ </div>
+</section>
+
+<style>
+#hist{padding:0 0 40px}
+#hist table{width:100%;border-collapse:collapse;font-size:15px}
+#hist th,#hist td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+#hist th{font-weight:600;color:var(--mute)}
+#hist .note{color:var(--mute)}
+</style>
+<section id="hist">
+ <div class="wrap">
+  <h2>Your sessions</h2>
+  <div id="histBody"><p class="note">Sessions you analyze are listed here, on this device only.</p></div>
+ </div>
+</section>
+
+<script src="mp/pose.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const vid=$('vid'),ov=$('ov'),ctx=ov.getContext('2d');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STEP=1/60,MAXLEN=60;
+const CUES={
+ arm:['Keep your upper arm still','Only the forearm should swing, hinging at the elbow.'],
+ shoulder:['Keep your shoulder and body still','Lean in before you throw, not during it.'],
+ elbow:['Keep the elbow level until release','It dips before the dart leaves, which tends to send darts low.'],
+ ext:['Finish the throw','Extend the arm fully toward the target instead of stopping short.'],
+ hold:['Hold your follow-through','Leave the hand pointing at the target for a beat before dropping it.']
+};
+const SIDES={R:[12,14,16],L:[11,13,15]};
+let pose=null,ready=null,frames=[],curT=0,throwsFound=[],mode='file',run=0,clipLen=0,slowF=1,lastUrl=null;
+
+const hand=()=>$('handL').checked?'L':'R';
+const status=t=>{$('status').textContent=t};
+
+/* model files ship inside mp/models.js; serve them to the library from memory */
+const MEM={};
+const memName=u=>{u=String(u&&u.url||u);for(const n in MEM)if(u.endsWith(n))return n;return null};
+function loadModels(){
+ if(Object.keys(MEM).length)return Promise.resolve();
+ return new Promise(ok=>{
+  const sc=document.createElement('script');sc.src='mp/models.js';
+  sc.onload=()=>{for(const[n,b]of Object.entries(window.__MPMEM||{})){const s=atob(b),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);MEM[n]=a.buffer}delete window.__MPMEM;ok()};
+  sc.onerror=()=>ok();/* no bundle: the model files are served as ordinary files (self-hosted copy) */document.head.appendChild(sc);
+ });
+}
+const oFetch=window.fetch.bind(window);
+window.fetch=async(u,o)=>{
+ const n=memName(u);if(n)return new Response(MEM[n].slice(0));
+ const s=String(u&&u.url||u),r=await oFetch(u,o);
+ if(r.ok||!/\.wasm$/.test(s))return r;
+ /* self-hosted copy may store large engine files in parts: name.wasm.part0, .part1, … */
+ const parts=[];
+ for(let i=0;i<8;i++){const p=await oFetch(s+'.part'+i);if(!p.ok)break;parts.push(await p.arrayBuffer())}
+ return parts.length?new Response(new Blob(parts),{headers:{'Content-Type':'application/wasm'}}):r;
+};
+const XO=XMLHttpRequest.prototype.open,XS=XMLHttpRequest.prototype.send;
+XMLHttpRequest.prototype.open=function(m,u){this._mem=memName(u);if(!this._mem)return XO.apply(this,arguments)};
+XMLHttpRequest.prototype.send=function(){
+ if(!this._mem)return XS.apply(this,arguments);
+ const buf=MEM[this._mem].slice(0),x=this;
+ for(const[k,v]of[['status',200],['readyState',4],['response',buf],['responseURL',this._mem]])Object.defineProperty(x,k,{value:v,configurable:true});
+ setTimeout(()=>{const ev={loaded:buf.byteLength,total:buf.byteLength,lengthComputable:true,target:x};x.onprogress&&x.onprogress(ev);x.onload&&x.onload(ev)});
+};
+
+function initPose(){
+ if(ready)return ready;
+ status('Loading the pose model…');
+ ready=loadModels().then(()=>{
+  pose=new Pose({locateFile:f=>'mp/'+f});
+  pose.setOptions({modelComplexity:0,smoothLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
+  pose.onResults(onRes);
+  return pose.initialize();
+ }).then(()=>status('Model ready.')).catch(err=>{ready=null;pose=null;throw err});
+ return ready;
+}
+
+/* each frame keeps both arms, so switching hands later re-analyzes without re-tracking */
+function onRes(r){
+ const W=r.image.width||vid.videoWidth,H=r.image.height||vid.videoHeight,lm=r.poseLandmarks;
+ const f={t:curT};
+ for(const sd of['R','L']){
+  const o={ok:false};
+  if(lm){
+   const [s,e,w]=SIDES[sd],P=i=>({x:lm[i].x*W,y:lm[i].y*H,v:lm[i].visibility??1});
+   o.sh=P(s);o.el=P(e);o.wr=P(w);
+   o.ok=o.sh.v>.4&&o.el.v>.4&&o.wr.v>.4;
+   if(o.ok)o.a=angle(o.sh,o.el,o.wr);
+  }
+  f[sd]=o;
+ }
+ frames.push(f);
+ drawSkel(f[hand()],W,H);
+}
+
+function angle(a,b,c){
+ const x1=a.x-b.x,y1=a.y-b.y,x2=c.x-b.x,y2=c.y-b.y,d=Math.hypot(x1,y1)*Math.hypot(x2,y2);
+ return d?Math.acos(Math.max(-1,Math.min(1,(x1*x2+y1*y2)/d)))*180/Math.PI:NaN;
+}
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const uaAng=f=>Math.atan2(f.el.y-f.sh.y,f.el.x-f.sh.x)*180/Math.PI;
+const aDiff=(a,b)=>{let d=Math.abs(a-b)%360;return d>180?360-d:d};
+const median=a=>{const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]};
+const sd=a=>{if(a.length<2)return 0;const m=a.reduce((x,y)=>x+y,0)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/(a.length-1))};
+
+let ovW=0,ovH=0;
+function sizeOverlay(W,H){
+ const b=$('view').getBoundingClientRect(),dpr=devicePixelRatio||1,w=Math.round(b.width*dpr),h=Math.round(b.height*dpr);
+ if(w!==ovW||h!==ovH){ov.width=ovW=w;ov.height=ovH=h}
+ const sc=Math.min(b.width/W,b.height/H);
+ return {sc:sc*dpr,ox:(b.width-W*sc)/2*dpr,oy:(b.height-H*sc)/2*dpr};
+}
+function drawSkel(f,W,H,col){
+ const m=sizeOverlay(W||vid.videoWidth||16,H||vid.videoHeight||9);
+ ctx.clearRect(0,0,ov.width,ov.height);
+ if(!f||!f.sh)return;
+ const p=q=>[m.ox+q.x*m.sc,m.oy+q.y*m.sc];
+ ctx.lineCap='round';ctx.lineWidth=Math.max(4,ov.width/160);
+ ctx.strokeStyle=col||(f.ok?'#ece2c8':'#777');
+ ctx.beginPath();ctx.moveTo(...p(f.sh));ctx.lineTo(...p(f.el));ctx.lineTo(...p(f.wr));ctx.stroke();
+ for(const[q,c]of[[f.sh,'#13894a'],[f.el,'#d9901a'],[f.wr,'#d8262f']]){ctx.fillStyle=c;ctx.beginPath();ctx.arc(...p(q),ctx.lineWidth*1.4,0,7);ctx.fill()}
+ if(f.ok){ctx.fillStyle='#fff';ctx.font=`600 ${Math.round(ctx.lineWidth*4)}px Barlow,sans-serif`;const[x,y]=p(f.el);ctx.fillText(Math.round(f.a)+'°',x+ctx.lineWidth*2,y-ctx.lineWidth*2)}
+}
+
+/* ---------- throw detection ----------
+   slow = how many times slower than real time the clip plays (slow-motion files), so time windows stretch with it */
+function detect(all,side,slow=1){
+ const S=all.map(f=>({t:f.t,...f[side]})).filter(f=>f.ok&&isFinite(f.a));
+ const A=S.map((f,i)=>{const n=[S[i-1],f,S[i+1]].filter(Boolean);return n.reduce((x,y)=>x+y.a,0)/n.length});
+ const out=[];let i=1;
+ while(i<S.length-2){
+  if(A[i]<125&&A[i]<=A[i-1]&&A[i]<=A[i+1]){
+   let j=i,best=i;
+   while(j+1<S.length&&S[j+1].t-S[i].t<.8*slow){j++;if(A[j]>A[best])best=j;if(A[j]<A[best]-25)break}
+   if(A[best]-A[i]>=40&&A[best]>=130){
+    let r=i+1,vmax=0;
+    for(let k=i+1;k<=best;k++){const dt=S[k].t-S[k-1].t||STEP,v=(A[k]-A[k-1])/dt;if(v>vmax){vmax=v;r=k}}
+    if(vmax*slow>=250){
+     out.push(measure(S,A,i,r,best,slow));
+     const tEnd=S[best].t+.4*slow;while(i<S.length&&S[i].t<tEnd)i++;continue;
+    }
+   }
+  }
+  i++;
+ }
+ return {S,A,throws:out};
+}
+/* for a clip: try real time, then common slow-motion rates, and the other arm if the chosen one finds nothing */
+function detectClip(){
+ for(const sl of[1,4,8]){const r=detect(frames,hand(),sl);if(r.throws.length){slowF=sl;return r}}
+ slowF=1;return detect(frames,hand(),1);
+}
+function otherArmHasThrows(){const o=hand()==='R'?'L':'R';return[1,4,8].some(sl=>detect(frames,o,sl).throws.length)}
+
+function measure(S,A,c,r,p,slow){
+ const C=S[c],R=S[r],Pk=S[p];
+ const UA=median(S.slice(c,p+1).map(f=>dist(f.sh,f.el)))||1;
+ const upto=(from,t)=>{let k=from;while(k+1<S.length&&S[k+1].t<=t)k++;return k};
+ const fEnd=upto(r,R.t+.35*slow),sEnd=upto(r,R.t+.1*slow),hEnd=upto(p,Pk.t+.4*slow);
+ let armMove=0,shShift=0,ext=A[r],hold=0,minEl=C.el.y;
+ for(let k=c;k<=r;k++)armMove=Math.max(armMove,aDiff(uaAng(S[k]),uaAng(C)));
+ for(let k=c;k<=sEnd;k++)shShift=Math.max(shShift,dist(S[k].sh,C.sh)/UA);
+ for(let k=r;k<=fEnd;k++){ext=Math.max(ext,A[k]);minEl=Math.min(minEl,S[k].el.y)}
+ for(let k=p;k<=hEnd;k++)hold=Math.max(hold,(S[k].wr.y-Pk.wr.y)/UA);
+ const drop=(R.el.y-C.el.y)/UA,lift=(C.el.y-minEl)/UA;
+ const g=(v,a,b)=>v<=a?'good':v<=b?'watch':'fix';
+ const checks=[
+  {k:'arm',label:'Upper arm still',val:armMove.toFixed(0)+'° moved',grade:g(armMove,6,12)},
+  {k:'shoulder',label:'Shoulder steady',val:Math.round(shShift*100)+'% shift',grade:g(shShift,.08,.15)},
+  {k:'elbow',label:'Elbow level to release',val:drop>0?Math.round(drop*100)+'% dip':'no dip',grade:g(Math.max(0,drop),.06,.12)},
+  {k:'ext',label:'Full extension',val:Math.round(ext)+'°',grade:ext>=155?'good':ext>=140?'watch':'fix'},
+  {k:'hold',label:'Follow-through held',val:hold<=.2?'held':Math.round(hold*100)+'% drop',grade:g(hold,.2,.35)}
+ ];
+ return {tCock:C.t,tRel:R.t,tPeak:Pk.t,tempo:Math.round((R.t-C.t)/slow*1000),relAng:A[r],relH:(C.sh.y-R.wr.y)/UA,lift,checks};
+}
+
+function topCue(ts){
+ const score={};
+ for(const t of ts)for(const c of t.checks)score[c.k]=(score[c.k]||0)+(c.grade==='fix'?2:c.grade==='watch'?1:0);
+ const best=Object.entries(score).sort((a,b)=>b[1]-a[1])[0];
+ return best&&best[1]>=Math.max(2,ts.length*.6)?best[0]:null;
+}
+
+/* ---------- file analysis ---------- */
+const once=(el,ev,ms=4000)=>new Promise(r=>{const t=setTimeout(r,ms);el.addEventListener(ev,()=>{clearTimeout(t);r()},{once:true})});
+async function seekTo(t){
+ if(Math.abs(vid.currentTime-t)<1e-4&&vid.readyState>=2)return;
+ const p=once(vid,'seeked');vid.currentTime=t;await p;
+}
+$('file').addEventListener('change',async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ stopLive(false);
+ const me=++run;mode='file';
+ $('empty').style.display='none';$('say').hidden=true;
+ if(lastUrl)URL.revokeObjectURL(lastUrl);
+ vid.controls=false;vid.playbackRate=1;vid.srcObject=null;vid.src=lastUrl=URL.createObjectURL(file);
+ vid.load();
+ const meta=once(vid,'loadedmetadata',8000);
+ try{await vid.play()}catch(_){}
+ vid.pause();
+ if(vid.readyState<1)await meta;
+ if(!vid.videoWidth||!isFinite(vid.duration)||vid.duration<=0){status('Could not read that video. Try another clip.');return}
+ $('view').style.aspectRatio=`${vid.videoWidth}/${vid.videoHeight}`;
+ try{await initPose()}catch(err){status('The pose model could not load in this browser.');return}
+ if(me!==run)return;
+ frames=[];
+ const end=Math.min(vid.duration,MAXLEN);clipLen=end;
+ $('bar').style.display='block';
+ const t0=performance.now();
+ for(let t=0;t<end;t+=STEP){
+  if(me!==run)return;
+  await seekTo(t);
+  curT=t;
+  try{await pose.send({image:vid})}catch(_){}
+  const done=t/end,el=(performance.now()-t0)/1000,left=done>.03?Math.round(el/done-el):null;
+  $('bar').firstElementChild.style.width=(done*100)+'%';
+  status(`Tracking your arm… ${Math.round(done*100)}%`+(left!=null?` (about ${left}s left)`:'')+(vid.duration>MAXLEN?` · first ${MAXLEN}s of the clip`:''));
+ }
+ $('bar').style.display='none';
+ showResults(detectClip(),end,true);
+ vid.controls=true;seekTo(0);
+});
+
+/* switching hands re-analyzes what is already tracked */
+for(const r of document.getElementsByName('hand'))r.addEventListener('change',()=>{
+ if(mode==='file'&&frames.length&&vid.controls)showResults(detectClip(),clipLen,false);
+});
+
+/* replay overlay */
+function frameAt(t){
+ let lo=0,hi=frames.length-1;if(hi<0)return null;
+ while(lo<hi){const m=(lo+hi)>>1;frames[m].t<t?lo=m+1:hi=m}
+ return frames[lo];
+}
+let lastDrawn=-1;
+function replayLoop(){
+ if(mode==='file'&&vid.controls&&frames.length){
+  const t=vid.currentTime;
+  if(t!==lastDrawn||!vid.paused){
+   lastDrawn=t;const f=frameAt(t);
+   const inThrow=throwsFound.some(x=>t>=x.tCock&&t<=x.tPeak+.3*slowF);
+   drawSkel(f&&f[hand()],vid.videoWidth,vid.videoHeight,inThrow?'#ff5a62':null);
+  }
+ }
+ requestAnimationFrame(replayLoop);
+}
+requestAnimationFrame(replayLoop);
+function jump(t){
+ if(mode!=='file'||!vid.controls)return;
+ seekTo(Math.max(0,t-.5*slowF)).then(()=>{vid.playbackRate=slowF>1?1:.5;vid.play().catch(()=>{})});
+ $('view').scrollIntoView({behavior:'smooth',block:'center'});
+}
+
+/* ---------- results ---------- */
+function showResults(res,t1,save,t0=0){
+ const ts=res.throws;throwsFound=ts;lastDrawn=-1;
+ $('res').style.display=$('throws').style.display='block';
+ if(!ts.length){
+  const other=mode==='file'&&otherArmHasThrows();
+  $('cue').className='';
+  $('cue').innerHTML='<small>No throws found</small><strong>Couldn’t spot a throw in this clip</strong>'+(other?'Throws show up on your other arm. Switch the throwing hand above.':'Check that your shoulder, elbow and hand stay in frame, film side-on, and pick the right throwing hand above.');
+  $('sum').innerHTML='';$('cards').innerHTML='';drawChart(res,t1,t0);status('Done: no throws found.');return;
+ }
+ const k=topCue(ts);
+ $('cue').className=k?'':'ok';
+ $('cue').innerHTML=k?`<small>Fix this first</small><strong>${esc(CUES[k][0])}</strong>${esc(CUES[k][1])}`:'<small>Nothing big to fix</small><strong>Solid, repeatable form</strong>No problem showed up in most throws. Keep working on consistency.';
+ const good=ts.filter(t=>t.checks.every(c=>c.grade==='good')).length;
+ const spreadH=sd(ts.map(t=>t.relH))*100,spreadA=sd(ts.map(t=>t.relAng));
+ const tempo=Math.round(ts.reduce((a,t)=>a+t.tempo,0)/ts.length);
+ const figs=[[ts.length,'throws found'],[good+'/'+ts.length,'clean throws'],[ts.length>1?Math.round(spreadH)+'%':'–','release height spread (lower is better)'],[ts.length>1?Math.round(spreadA)+'°':'–','release angle spread'],[tempo+' ms','cock to release, average']];
+ $('sum').innerHTML=figs.map(([b,s])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+ $('cards').innerHTML=ts.map((t,i)=>`<article class="card"><header><h3>Throw ${i+1}</h3>${mode==='file'?`<button data-t="${t.tCock}">Replay</button>`:''}</header>${t.checks.map(c=>`<div class="chk ${c.grade}"><span>${esc(c.label)}</span><em>${esc(c.val)}</em></div>`).join('')}<p>${t.tempo} ms cock to release · elbow rose ${Math.round(t.lift*100)}% after release</p></article>`).join('');
+ drawChart(res,t1,t0);
+ if(save)saveSession(ts,k,spreadH);
+ if(mode==='file')status(`Done: ${ts.length} throw${ts.length>1?'s':''} found`+(slowF>1?`, read as ${slowF}× slow motion.`:'.'));
+}
+$('cards').addEventListener('click',e=>{const b=e.target.closest('button[data-t]');if(b)jump(+b.dataset.t)});
+
+let lastChart=null;
+function drawChart(res,t1,t0=0){
+ lastChart=[res,t1,t0];
+ const svg=$('chart'),W=svg.clientWidth||600,H=220,pl=38,pr=10,pt=10,pb=26,span=Math.max(.001,t1-t0);
+ const x=t=>pl+(W-pl-pr)*(t-t0)/span,y=a=>pt+(H-pt-pb)*(1-(Math.max(30,Math.min(180,a))-30)/150);
+ const inR=t=>t>=t0&&t<=t1;
+ let s='';
+ for(const a of[60,90,120,150,180]){s+=`<line x1="${pl}" x2="${W-pr}" y1="${y(a)}" y2="${y(a)}" stroke="currentColor" opacity=".12"/><text x="4" y="${y(a)+4}">${a}°</text>`}
+ for(const t of res.throws)if(inR(t.tRel))s+=`<rect x="${x(Math.max(t0,t.tCock))}" y="${pt}" width="${Math.max(2,x(t.tPeak)-x(Math.max(t0,t.tCock)))}" height="${H-pt-pb}" fill="#d8262f" opacity=".12"/>`;
+ const pts=res.S.map((f,i)=>inR(f.t)?`${x(f.t).toFixed(1)},${y(res.A[i]).toFixed(1)}`:'').filter(Boolean).join(' ');
+ if(pts)s+=`<polyline points="${pts}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+ res.throws.forEach((t,i)=>{if(inR(t.tRel))s+=`<g style="cursor:pointer" data-t="${t.tCock}"><circle cx="${x(t.tRel)}" cy="${y(t.relAng)}" r="9" fill="#d8262f"/><text x="${x(t.tRel)}" y="${y(t.relAng)+4}" text-anchor="middle" style="fill:#fff;font-weight:600;font-size:11px">${i+1}</text></g>`});
+ const step=span>30?10:span>10?5:1;
+ for(let t=Math.ceil(t0/step)*step;t<=t1;t+=step)s+=`<text x="${x(t)}" y="${H-6}" text-anchor="middle">${Math.round(t)}s</text>`;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=s;
+}
+$('chart').addEventListener('click',e=>{const g=e.target.closest('g[data-t]');if(g)jump(+g.dataset.t)});
+const ro=new ResizeObserver(()=>{if(lastChart)drawChart(...lastChart)});ro.observe($('chart'));
+
+/* ---------- history ---------- */
+const KEY='dartform.sessions';
+function loadHist(){try{const h=JSON.parse(localStorage.getItem(KEY));return Array.isArray(h)?h:[]}catch(_){return[]}}
+function saveSession(ts,k,spread){
+ const h=loadHist();
+ h.unshift({d:Date.now(),n:ts.length,clean:ts.filter(t=>t.checks.every(c=>c.grade==='good')).length,top:k?CUES[k][0]:'Nothing big',spread:ts.length>1?Math.round(spread):null});
+ try{localStorage.setItem(KEY,JSON.stringify(h.slice(0,30)))}catch(_){}
+ renderHist();
+}
+function renderHist(){
+ const h=loadHist();if(!h.length)return;
+ $('histBody').innerHTML=`<div class="scroll"><table><thead><tr><th>When</th><th>Throws</th><th>Clean</th><th>Height spread</th><th>Main fix</th></tr></thead><tbody>${h.map(s=>`<tr><td>${esc(new Date(s.d).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</td><td>${esc(s.n)}</td><td>${esc(s.clean)}</td><td>${s.spread==null?'–':esc(s.spread)+'%'}</td><td>${esc(s.top)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+renderHist();
+
+/* ---------- live coach (needs camera access: works when the page is opened on its own https site) ---------- */
+const SAY={
+ arm:{fix:['Upper arm moved. Keep it still, swing from the elbow.','Arm moved again. Only the forearm swings.','Lock that upper arm in place.'],good:['Better. Upper arm stayed still.','Nice, arm stayed quiet that time.']},
+ shoulder:{fix:['Shoulder moved. Keep your body still.','Body moved on that one. Set it, then throw.'],good:['Better. Body stayed still.','Good, shoulder stayed put.']},
+ elbow:{fix:['Elbow dipped. Keep it level through release.','Elbow dropped again. Hold it up until the dart leaves.'],good:['Better. Elbow stayed level.','Good elbow on that one.']},
+ ext:{fix:['Finish the throw. Reach for the board.','Short arm. Extend all the way.'],good:['Better. Full extension.','Good, you finished the throw.']},
+ hold:{fix:['Hold the follow-through.','Hand dropped early. Leave it pointing at the target.'],good:['Better. You held the finish.','Nice follow-through.']}
+};
+const PRAISE=['Clean throw.','Good one. Repeat that.','Smooth release.','That’s the throw. Do it again.','Nice and relaxed.'];
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function speak(t){
+ $('say').textContent=t;$('say').hidden=!t;
+ try{speechSynthesis.cancel();if(t){const u=new SpeechSynthesisUtterance(t);u.rate=1.05;speechSynthesis.speak(u)}}catch(_){}
+}
+const coach={hist:[],streak:0,
+ reset(){this.hist=[];this.streak=0},
+ focus(){const sc={};for(const t of this.hist.slice(-6))for(const c of t.checks)sc[c.k]=(sc[c.k]||0)+(c.grade==='fix'?2:c.grade==='watch'?1:0);const b=Object.entries(sc).sort((x,y)=>y[1]-x[1])[0];return b&&b[1]>=2?b[0]:null},
+ next(t){
+  const prev=this.hist[this.hist.length-1];this.hist.push(t);
+  const G=k=>t.checks.find(c=>c.k===k).grade,P=k=>prev?prev.checks.find(c=>c.k===k).grade:'good';
+  const clean=t.checks.every(c=>c.grade==='good');
+  this.streak=clean?this.streak+1:0;
+  const n=this.hist.length,f=this.focus();
+  /* areas that were a problem last throw and are fine now, focus area first */
+  const improved=t.checks.filter(c=>c.grade==='good'&&P(c.k)!=='good').map(c=>c.k).sort((a,b)=>(b===f)-(a===f));
+  let msg;
+  if(clean)msg=this.streak>=3?`${this.streak} clean in a row. Keep that rhythm.`:improved.length?pick(SAY[improved[0]].good):pick(PRAISE);
+  else{
+   const fixes=t.checks.filter(c=>c.grade==='fix').map(c=>c.k),watch=t.checks.filter(c=>c.grade==='watch').map(c=>c.k);
+   const k=(f&&G(f)!=='good')?f:(fixes[0]||watch[0]);
+   const again=P(k)!=='good',L=SAY[k].fix;
+   msg=(improved.length?SAY[improved[0]].good[0]+' ':'')+(again&&L.length>1?L[1+Math.floor(Math.random()*(L.length-1))]:L[0]);
+  }
+  if(n%9===0){const last=this.hist.slice(-9),c=last.filter(x=>x.checks.every(y=>y.grade==='good')).length,f2=this.focus();msg+=` That’s nine. ${c} of 9 clean.`+(f2?` Next set, focus on: ${CUES[f2][0].toLowerCase()}.`:' Great set.')}
+  return msg;
+ }};
+
+let liveOn=false,facing='environment',lock=null,liveT0=0;
+const canLive=window.top===window&&!!navigator.mediaDevices?.getUserMedia;
+$('live').hidden=!canLive;$('flip').hidden=true;$('liveNote').hidden=canLive;
+async function startCam(){
+ const old=vid.srcObject;
+ const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,frameRate:{ideal:60},width:{ideal:1280}},audio:false});
+ old?.getTracks().forEach(t=>t.stop());
+ vid.removeAttribute('src');vid.srcObject=st;
+ if(vid.readyState<1)await once(vid,'loadedmetadata');
+ await vid.play();
+ $('view').style.aspectRatio=`${vid.videoWidth}/${vid.videoHeight}`;
+}
+async function wake(){try{lock=await navigator.wakeLock?.request('screen')}catch(_){}}
+document.addEventListener('visibilitychange',()=>{if(liveOn&&document.visibilityState==='visible')wake()});
+function stopLive(save=true){
+ if(!liveOn)return;
+ liveOn=false;run++;
+ vid.srcObject?.getTracks().forEach(t=>t.stop());vid.srcObject=null;
+ $('live').textContent='Start live coach';$('flip').hidden=true;
+ try{lock?.release()}catch(_){}lock=null;
+ if(save&&coach.hist.length)saveSession(coach.hist,topCue(coach.hist),sd(coach.hist.map(t=>t.relH))*100);
+ speak('');ctx.clearRect(0,0,ov.width,ov.height);
+ status(coach.hist.length?`Session saved: ${coach.hist.length} throws.`:'Live coach stopped.');
+}
+$('flip').addEventListener('click',async()=>{const was=facing;facing=facing==='environment'?'user':'environment';try{await startCam()}catch(_){facing=was;status('Could not switch cameras.')}});
+$('live').addEventListener('click',async()=>{
+ if(liveOn){stopLive();return}
+ const me=++run;
+ speak('Getting the camera ready.');
+ try{
+  mode='live';$('empty').style.display='none';vid.controls=false;vid.playbackRate=1;
+  if(lastUrl){URL.revokeObjectURL(lastUrl);lastUrl=null}
+  await startCam();await initPose();
+  if(me!==run)return;
+  await wake();
+  liveOn=true;$('live').textContent='Stop';$('flip').hidden=false;
+  frames=[];throwsFound=[];coach.reset();slowF=1;
+  $('res').style.display=$('throws').style.display='none';
+  speak('Ready. Start throwing.');status('Live: throw when ready.');
+  liveT0=performance.now();let lastRel=-1,lastCheck=0;
+  const loop=async()=>{
+   if(!liveOn||me!==run)return;
+   if(vid.readyState>=2){
+    curT=(performance.now()-liveT0)/1000;
+    try{await pose.send({image:vid})}catch(_){}
+    frames=frames.filter(f=>f.t>curT-6);
+    if(curT-lastCheck>.25){
+     lastCheck=curT;
+     const res=detect(frames,hand());
+     for(const t of res.throws)if(t.tRel>lastRel+.3&&t.tPeak+.45<curT){
+      lastRel=t.tRel;throwsFound.push(t);
+      speak(coach.next(t));
+      showResults({S:res.S,A:res.A,throws:throwsFound.slice()},curT,false,Math.max(0,curT-6));
+     }
+    }
+   }
+   if(liveOn&&me===run)requestAnimationFrame(loop);
+  };
+  loop();
+ }catch(err){
+  if(me===run){liveOn=false;speak('');vid.srcObject?.getTracks().forEach(t=>t.stop());vid.srcObject=null;
+   status(err&&err.name==='NotAllowedError'?'Camera access was blocked. Allow it for this site and try again.':'The camera or pose model isn’t available here.');}
+ }
+});
+}
+</script>
+</body>
+</html>
