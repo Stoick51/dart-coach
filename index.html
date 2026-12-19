@@ -41,6 +41,8 @@ button:focus-visible,.btn:focus-within,input:focus-visible+span{outline:3px soli
 #view{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9}
 #view video,#view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #view canvas{pointer-events:none}
+#hud{position:absolute;left:10px;top:10px;background:rgba(0,0,0,.65);color:#fff;border-radius:8px;padding:6px 10px;font:600 14px/1.3 Barlow,sans-serif}
+#hud .bad{color:#ff8a8f}#hud .ok{color:#7be0a5}
 #say{position:absolute;left:10px;right:10px;bottom:10px;background:rgba(0,0,0,.72);color:#fff;border-left:5px solid var(--red);border-radius:8px;padding:10px 14px;font:600 clamp(17px,3vw,24px)/1.25 Barlow,sans-serif}
 #empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:#c9c0a8}
 #empty{font-size:14px}#empty svg{width:min(120px,28%);height:auto;margin-bottom:4px}
@@ -51,6 +53,7 @@ button:focus-visible,.btn:focus-within,input:focus-visible+span{outline:3px soli
 #how li{margin-bottom:8px}
 #how b{color:#fff}
 .note{font-size:14px;color:#a39b86}
+#dbg{margin-top:10px;font-size:14px;color:#c9c0a8}#dbg summary{cursor:pointer;min-height:32px}#dbg ul{margin:6px 0;padding-left:20px}
 </style>
 <header id="top">
  <div class="wrap">
@@ -71,12 +74,14 @@ button:focus-visible,.btn:focus-within,input:focus-visible+span{outline:3px soli
      <video id="vid" playsinline muted></video>
      <canvas id="ov"></canvas>
      <div id="say" hidden aria-live="polite"></div>
+     <div id="hud" hidden></div>
      <div id="empty"><div>
       <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96" fill="#1f1f1f" stroke="#444" stroke-width="3"/><circle cx="100" cy="100" r="70" fill="none" stroke="#13894a" stroke-width="10"/><circle cx="100" cy="100" r="44" fill="none" stroke="#d8262f" stroke-width="10"/><circle cx="100" cy="100" r="12" fill="#13894a"/><circle cx="100" cy="100" r="5" fill="#d8262f"/><path d="M150 52 L108 94" stroke="#ece2c8" stroke-width="5" stroke-linecap="round"/><path d="M150 52 l14 -4 l-4 14z" fill="#ece2c8"/></svg>
       <div>Your clip shows here with your arm traced over it.</div>
      </div></div>
     </div>
     <div id="bar"><i></i></div>
+    <details id="dbg" hidden><summary>What the coach saw (for tuning)</summary><ul id="dbgList"></ul></details>
     <div id="status">Model loads when you pick a clip (about 15 MB the first time).</div>
    </div>
    <div id="how">
@@ -221,7 +226,7 @@ function onRes(r){
   if(lm){
    const [s,e,w]=SIDES[sd],P=i=>({x:lm[i].x*W,y:lm[i].y*H,v:lm[i].visibility??1});
    o.sh=P(s);o.el=P(e);o.wr=P(w);
-   o.ok=o.sh.v>.4&&o.el.v>.4&&o.wr.v>.4;
+   o.ok=o.sh.v>.35&&o.el.v>.35&&o.wr.v>.25;
    if(o.ok)o.a=angle(o.sh,o.el,o.wr);
   }
   f[sd]=o;
@@ -261,22 +266,23 @@ function drawSkel(f,W,H,col){
 
 /* ---------- throw detection ----------
    slow = how many times slower than real time the clip plays (slow-motion files), so time windows stretch with it */
-function detect(all,side,slow=1){
+function detect(all,side,slow=1,rej=null){
  const S=all.map(f=>({t:f.t,...f[side]})).filter(f=>f.ok&&isFinite(f.a));
  const A=S.map((f,i)=>{const n=[S[i-1],f,S[i+1]].filter(Boolean);return n.reduce((x,y)=>x+y.a,0)/n.length});
  const out=[];let i=1;
  while(i<S.length-2){
-  if(A[i]<125&&A[i]<=A[i-1]&&A[i]<=A[i+1]){
+  if(A[i]<=A[i-1]&&A[i]<=A[i+1]){
    let j=i,best=i;
    while(j+1<S.length&&S[j+1].t-S[i].t<.8*slow){j++;if(A[j]>A[best])best=j;if(A[j]<A[best]-25)break}
-   if(A[best]-A[i]>=40&&A[best]>=130){
-    let r=i+1,vmax=0;
-    for(let k=i+1;k<=best;k++){const dt=S[k].t-S[k-1].t||STEP,v=(A[k]-A[k-1])/dt;if(v>vmax){vmax=v;r=k}}
-    if(vmax*slow>=250){
-     out.push(measure(S,A,i,r,best,slow));
-     const tEnd=S[best].t+.4*slow;while(i<S.length&&S[i].t<tEnd)i++;continue;
-    }
+   const rise=A[best]-A[i];
+   let r=i+1,vmax=0;
+   for(let k=i+1;k<=best;k++){const dt=S[k].t-S[k-1].t||STEP,v=(A[k]-A[k-1])/dt;if(v>vmax){vmax=v;r=k}}
+   const why=rise<35?'arm barely opened':A[best]<120?'arm never straightened':vmax*slow<200?'too slow for a throw':null;
+   if(!why){
+    out.push(measure(S,A,i,r,best,slow));
+    const tEnd=S[best].t+.4*slow;while(i<S.length&&S[i].t<tEnd)i++;continue;
    }
+   if(rej&&rise>=20)rej.push({t:S[best].t,from:Math.round(A[i]),to:Math.round(A[best]),speed:Math.round(vmax*slow),why});
   }
   i++;
  }
@@ -505,7 +511,7 @@ function stopLive(save=true){
  $('live').textContent='Start live coach';$('flip').hidden=true;
  try{lock?.release()}catch(_){}lock=null;
  if(save&&coach.hist.length)saveSession(coach.hist,topCue(coach.hist),sd(coach.hist.map(t=>t.relH))*100);
- speak('');ctx.clearRect(0,0,ov.width,ov.height);
+ speak('');$('hud').hidden=true;ctx.clearRect(0,0,ov.width,ov.height);
  status(coach.hist.length?`Session saved: ${coach.hist.length} throws.`:'Live coach stopped.');
 }
 $('flip').addEventListener('click',async()=>{const was=facing;facing=facing==='environment'?'user':'environment';try{await startCam()}catch(_){facing=was;status('Could not switch cameras.')}});
@@ -523,19 +529,33 @@ $('live').addEventListener('click',async()=>{
   frames=[];throwsFound=[];coach.reset();slowF=1;
   $('res').style.display=$('throws').style.display='none';
   speak('Ready. Start throwing.');status('Live: throw when ready.');
-  liveT0=performance.now();let lastRel=-1,lastCheck=0;
+  liveT0=performance.now();let lastRel=-1,lastCheck=0,lastHud=0,seenAt=-1,armState='unknown',lastRej=-1;
+  const log=[];$('dbg').hidden=false;$('dbgList').innerHTML='';$('hud').hidden=false;
+  const addLog=t=>{log.unshift(t);log.length=Math.min(log.length,12);$('dbgList').innerHTML=log.map(x=>`<li>${esc(x)}</li>`).join('')};
   const loop=async()=>{
    if(!liveOn||me!==run)return;
    if(vid.readyState>=2){
     curT=(performance.now()-liveT0)/1000;
     try{await pose.send({image:vid})}catch(_){}
     frames=frames.filter(f=>f.t>curT-6);
+    const lf=frames[frames.length-1],arm=lf&&lf[hand()];
+    if(arm&&arm.ok)seenAt=curT;
+    /* tell the player whether the arm is in view, so silence never means "not looking" */
+    if(seenAt>=0&&curT-seenAt<.5&&armState!=='seen'){armState='seen';speak('I can see your arm. Throw when ready.');addLog(`${curT.toFixed(1)}s: arm in view`)}
+    else if(curT-Math.max(seenAt,0)>3&&armState!=='lost'){armState='lost';speak(seenAt<0?'I can’t see your throwing arm yet. Get your shoulder, elbow and hand in the picture.':'Lost your arm. Step back into the picture.');addLog(`${curT.toFixed(1)}s: arm not visible`)}
+    if(curT-lastHud>.4){
+     lastHud=curT;
+     const recent=frames.filter(f=>f.t>curT-1).length;
+     $('hud').innerHTML=`${recent} fps · ${arm&&arm.ok?`<span class="ok">arm found</span> · elbow ${Math.round(arm.a)}°`:'<span class="bad">arm not found</span>'} · ${throwsFound.length} throws`;
+    }
     if(curT-lastCheck>.25){
      lastCheck=curT;
-     const res=detect(frames,hand());
+     const rej=[];
+     const res=detect(frames,hand(),1,rej);
+     for(const x of rej)if(x.t>lastRej+.5&&x.t+.5<curT){lastRej=x.t;addLog(`${x.t.toFixed(1)}s: movement ${x.from}°→${x.to}°, ${x.speed}°/s, not counted: ${x.why}`)}
      for(const t of res.throws)if(t.tRel>lastRel+.3&&t.tPeak+.45<curT){
       lastRel=t.tRel;throwsFound.push(t);
-      speak(coach.next(t));
+      const said=coach.next(t);speak(said);addLog(`${t.tRel.toFixed(1)}s: throw ${throwsFound.length} → “${said}”`);
       showResults({S:res.S,A:res.A,throws:throwsFound.slice()},curT,false,Math.max(0,curT-6));
      }
     }
