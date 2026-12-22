@@ -57,7 +57,7 @@ button:focus-visible,.btn:focus-within,input:focus-visible+span{outline:3px soli
 </style>
 <header id="top">
  <div class="wrap">
-  <h1>Dart form analyzer <small style="font-size:16px;opacity:.6">v6</small></h1>
+  <h1>Dart form analyzer <small style="font-size:16px;opacity:.6">v7</small></h1>
   <p>Film your throw side-on. The page tracks your shoulder, elbow and wrist, finds every throw, and tells you what to fix first.</p>
   <div class="row">
    <div class="seg" role="radiogroup" aria-label="Throwing hand">
@@ -180,7 +180,7 @@ const CUES={
  tilt:['Keep your shoulders level','Your shoulder line tips during the throw. Stay steady through release.']
 };
 const SIDES={R:[12,14,16,24],L:[11,13,15,23]};
-const VERSION='v6';
+const VERSION='v7';
 const BONES={R:{ua:[],fa:[]},L:{ua:[],fa:[]}};
 const BODY={n:0,ls:11,rs:12,le:13,re:14,lw:15,rw:16,lh:23,rh:24,lk:25,rk:26,la:27,ra:28};
 let pose=null,ready=null,frames=[],curT=0,throwsFound=[],mode='file',run=0,clipLen=0,slowF=1,lastUrl=null;
@@ -345,7 +345,7 @@ function measure(S0,A,c,r,p,slow){
  const g=(v,a,b)=>v<=a?'good':v<=b?'watch':'fix';
  const checks=[
   {k:'arm',label:'Upper arm still',val:armMove.toFixed(0)+'° moved',grade:g(armMove,8,16)},
-  {k:'shoulder',label:'Shoulder steady',val:Math.round(shShift*100)+'% shift',grade:g(shShift,.12,.22)},
+  {k:'shoulder',label:'Shoulder steady',val:Math.round(shShift*100)+'% shift',grade:g(shShift,.15,.28)},
   {k:'elbow',label:'Elbow level to release',val:drop>0?Math.round(drop*100)+'% dip':'no dip',grade:g(Math.max(0,drop),.08,.16)},
   {k:'ext',label:'Full extension',val:Math.round(ext)+'°',grade:ext>=150?'good':ext>=135?'watch':'fix'},
   {k:'hold',label:'Follow-through held',val:hold<=.25?'held':Math.round(hold*100)+'% drop',grade:g(hold,.25,.4)}
@@ -675,7 +675,7 @@ $('live').addEventListener('click',async()=>{
      lastCheck=curT;
      const rej=[];
      const res=detect(frames,hand(),1,rej);
-     for(const x of rej)if(x.t>lastRej+.5&&x.t+.5<curT){lastRej=x.t;logEvent(`movement ${x.from}°→${x.to}°, ${x.speed}°/s, not counted: ${x.why}`,{kind:'reject',at:+x.t.toFixed(2),from:x.from,to:x.to,speed:x.speed,why:x.why});clip('reject',x.t,x.t)}
+     for(const x of rej)if(x.t>lastRej+.5&&x.t+1<curT&&!throwsFound.some(t=>Math.abs(t.tRel-x.t)<.8||(x.t>=t.tCock-.3&&x.t<=t.tPeak+.3))){lastRej=x.t;logEvent(`movement ${x.from}°→${x.to}°, ${x.speed}°/s, not counted: ${x.why}`,{kind:'reject',at:+x.t.toFixed(2),from:x.from,to:x.to,speed:x.speed,why:x.why});clip('reject',x.t,x.t)}
      for(const t of res.throws)if(t.tRel>lastRel+1.2&&t.tPeak+.45<curT){
       lastRel=t.tRel;throwsFound.push(t);
       const said=coach.next(t);speak(said);logEvent(`throw ${throwsFound.length} → “${said}”`,{kind:'throw',at:+t.tRel.toFixed(2),tempo:t.tempo,ext:t.checks.find(c=>c.k==='ext').val,checks:t.checks.map(({k,val,grade})=>({k,val,grade}))});clip('throw',t.tCock,t.tPeak);
